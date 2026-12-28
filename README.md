@@ -1,34 +1,60 @@
 # Currency App
 
-REST API курсов валют на **NestJS**. Приложениe ходит в публичнoe [open.er-api.com](https://open.er-api.com/),⁭ сохраняет курсы в **PostgreSQL** (в Docker) и отдаёт их по HTTP. Обновление по расписанию — раз в час.
+REST API курсов валют на **NestJS**. Приложение ходит в публичное
+[open.er-api.com](https://open.er-api.com/) (без ключа и регистрации), сохраняет
+курсы в **PostgreSQL** (Docker) и отдаёт их по HTTP. Обновление — автоматически
+раз в час по cron.
 
 ## Стек
-- NestJS 10 · TypeORM · PostgreSQL 17 (Docker Compose)
-- @nestjs/axios — HTTP-клиент к внешнему API
-- @nestjs/schedule — cron-обновление
-- class-validator — валидация query-параметров
-- TypeORM migrations — управление схемой
+
+- NestJS · TypeORM · PostgreSQL 17 (Docker Compose)
+- `@nestjs/axios` — HTTP-клиент к внешнему API
+- `@nestjs/schedule` — cron-обновление курсов
+- `class-validator` / `class-transformer` — валидация query-параметров
+- TypeORM migrations — версионируемая схема БД
 
 ## Быстрый старт
 
+### 🚀 Один клик
+
 ```bash
-# 1. Настроить окружение
+cp .env.example .env   # вписать свой DB_PASSWORD
+./start.sh
+```
+
+Скрипт сам проверит Docker, поднимет PostgreSQL, дождётся готовности базы,
+установит зависимости (если их нет), накатит миграции и запустит приложение
+в watch-режиме на http://localhost:3000.
+
+### 🔧 Вручную (контроль каждого шага)
+
+```bash
 cp .env.example .env      # вписать свой DB_PASSWORD
-
-# 2. Поднять базу и дождаться (healthy)
 docker compose up -d
-docker compose ps
-
-# 3. Установить зависимости и накатить схему
+docker compose ps         # дождаться статуса (healthy)
 npm ci
 npm run migration:run
-
-# 4. Запустить приложение
 npm run start:dev
 ```
 
-> ⚠️ Порядок важен: миграции обязательны (`synchronize` выключен), иначе
-> приложение упадёт с `relation "currencies" does not exist`.
+> ⚠️ Порядок важен: миграции обязательны, так как `synchronize` выключен.
+> Без них приложение упадёт с `relation "currencies" does not exist`.
+
+## start.sh — что делает
+
+| Шаг | Действие |
+|---|---|
+| 1 | Проверяет, что Docker запущен |
+| 2 | Проверяет `.env`; если нет — копирует из `.env.example` и просит вписать пароль |
+| 3 | Поднимает PostgreSQL (`docker compose up -d`) |
+| 4 | Ждёт статуса `healthy` (до 60 секунд) |
+| 5 | `npm ci`, если нет `node_modules` |
+| 6 | `npm run migration:run` (идемпотентно) |
+| 7 | `npm run start:dev` |
+
+Скрипт безопасен к повторным запускам: база уже поднята — пропустит, миграции
+уже накатаны — пропустит. Работает из любой директории (сам делает `cd` в папку
+проекта).
 
 ## Переменные окружения
 
@@ -42,8 +68,8 @@ npm run start:dev
 
 ## API
 
-Все курсы выражены **относительно USD**: за 1 USD дают `rate` единиц валюты `code`.⁬
-Кросс-курс считается как `rate(to) / rate(from)`.
+Все курсы выражены **относительно USD**: за 1 USD дают `rate` единиц валюты
+`code`. Кросс-курс считается как `rate(to) / rate(from)`.
 
 ### Получить все курсы
 
@@ -121,9 +147,12 @@ npm run migration:revert                            # откатить посл�
 npm run typeorm -- migration:show                   # статус: [X] применена / [ ] нет
 ```
 
-Правила: не редактировать применённые миграции; после `revert` удалять
-откатанный файл, если он больше не нужен; перед коммитом прогонять
-`migration:generate` — пустой diff означает, что код и схема согласованы.
+Правила:
+
+- Не редактировать уже применённые миграции.
+- После `revert` удалять откатанный файл, если он больше не нужен.
+- Перед коммитом прогонять `migration:generate` — пустой diff означает, что
+  код и схема согласованы.
 
 ## Docker
 
@@ -131,18 +160,32 @@ npm run typeorm -- migration:show                   # статус: [X] прим
 docker compose up -d          # поднять БД
 docker compose logs -f postgres
 docker compose down           # остановить (данные в томе сохраняются)
-docker compose down -v        # удалить вместе с данными
+docker compose down -v        # удалить вместе с данными (полный сброс)
 ```
 
 ## Структура
 
 ```
-src/
-├── currency/
-│   ├── currency.controller.ts   # HTTP-эндпоинты
-│   ├── currency.service.ts      # синхронизация с API, фильтры, конвертация, cron
-│   ├── dto/                     # валидация query-параметров
-│   └── entities/                # TypeORM-сущности
-├── migrations/                  # версия схемы БД
-├── data-source.ts               # конфиг TypeORM для CLI
-└── app.module.ts
+.
+├── docker-compose.yml           # PostgreSQL (с healthcheck и томом)
+├── start.sh                     # однокомандный bootstrap
+├── .env.example                 # шаблон переменных окружения
+├── src/
+│   ├── currency/
+│   │   ├── currency.controller.ts   # HTTP-эндпоинты
+│   │   ├── currency.service.ts      # синхронизация с API, фильтры, конвертация, cron
+│   │   ├── dto/                     # валидация query-параметров
+│   │   └── entities/                # TypeORM-сущности
+│   ├── migrations/                  # версия схемы БД
+│   ├── data-source.ts               # конфиг TypeORM для CLI
+│   └── app.module.ts
+└── README.md
+```
+
+## Примечания
+
+- Источник курсов — бесплатный `open.er-api.com`, ключ API не требуется.
+- `synchronize` в TypeORM намеренно выключен: схемой управляют только миграции.
+- `onModuleInit` загружает курсы при старте; если база недоступна — приложение
+  не падает, а подхватит данные по cron (`EVERY_HOUR`) или через
+  `POST /currencies/sync`.
